@@ -1,5 +1,7 @@
 # SOG Studio
 
+https://github.com/user-attachments/assets/45c664c6-f15d-4263-bda0-ebe307a0e45f
+
 **100% Offline, On-Device Android 3D Gaussian Splatting (`.sog`) Scanner, Trainer & Viewer**
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
