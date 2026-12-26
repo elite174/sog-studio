@@ -1,0 +1,44 @@
+# Compiled Android packages & native libraries (built locally via scripts/build_all.ps1)
+*.apk
+*.aab
+*.ap_
+*.dex
+*.so
+android/app/src/main/jniLibs/
+
+# Android / Gradle build & local config
+android/local.properties
+android/.gradle/
+android/.kotlin/
+android/.cxx/
+android/build/
+android/app/build/
+android/captures/
+android/.externalNativeBuild/
+
+# Rust / Cargo build outputs
+third_party/brush/target/
+**/target/
+**/*.rs.bk
+
+# Node / viewer package cache
+viewer-pkg/node_modules/
+node_modules/
+
+# Keystores & secrets
+*.jks
+*.keystore
+*.p12
+.env
+.env.*
+
+# IDE & OS artifacts
+.idea/
+.vscode/
+.zed/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp

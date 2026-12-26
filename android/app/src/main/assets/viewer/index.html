@@ -1,0 +1,1296 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <title>Sog Spatial Viewer</title>
+        <meta charset="UTF-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+        />
+        <link rel="modulepreload" href="./index.js" />
+        <script>
+            (function () {
+                try {
+                    const u = new URL(location.href);
+                    const c = u.searchParams.get('content');
+                    if (c) window.__prefetchedPayload = fetch(c);
+                } catch (_) {}
+            })();
+        </script>
+        <style>
+            :root {
+                color-scheme: dark;
+                --amber: #f5a623;
+                --ink: #f5f4f0;
+                --ink-dim: rgba(245, 244, 240, 0.66);
+                --surface: rgba(17, 17, 20, 0.76);
+                --surface-strong: rgba(26, 26, 30, 0.88);
+                --hairline: rgba(255, 255, 255, 0.14);
+            }
+            ::selection {
+                background: rgba(245, 166, 35, 0.28);
+                color: #f5f5f7;
+            }
+            html,
+            body {
+                position: fixed;
+                inset: 0;
+                height: 100%;
+                width: 100%;
+                margin: 0;
+                padding: 0;
+                overflow: hidden;
+                background: #000000;
+                touch-action: none;
+                user-select: none;
+                -webkit-user-select: none;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            }
+            .sse-viewer,
+            canvas {
+                position: fixed;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                display: block;
+                touch-action: none;
+                background: #000000;
+            }
+            #status-banner {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                color: #9898a0;
+                font-size: 13px;
+                letter-spacing: -0.01em;
+                background: #000000;
+                z-index: 9999;
+                pointer-events: none;
+                transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            #status-banner.hidden {
+                opacity: 0;
+            }
+            .spinner {
+                width: 22px;
+                height: 22px;
+                border: 2px solid rgba(255, 255, 255, 0.14);
+                border-top-color: var(--amber);
+                border-radius: 50%;
+                animation: spin 0.7s linear infinite;
+                margin-bottom: 10px;
+            }
+            @keyframes spin {
+                to { transform: rotate(360deg); }
+            }
+
+            /* Optical double-tap focus confirmation ring */
+            #focus-reticle {
+                position: fixed;
+                width: 44px;
+                height: 44px;
+                margin-left: -22px;
+                margin-top: -22px;
+                border-radius: 50%;
+                border: 1.8px solid var(--amber);
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+                pointer-events: none;
+                z-index: 40;
+                opacity: 0;
+                transform: scale(1.35);
+            }
+            #focus-reticle::after {
+                content: "";
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 5px;
+                height: 5px;
+                margin-left: -2.5px;
+                margin-top: -2.5px;
+                border-radius: 50%;
+                background: var(--amber);
+            }
+            #focus-reticle.active {
+                animation: reticleLock 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            }
+            @keyframes reticleLock {
+                0% { opacity: 0.96; transform: scale(1.35); }
+                38% { opacity: 1; transform: scale(0.88); }
+                100% { opacity: 0; transform: scale(0.96); }
+            }
+
+            /* Free-flight ("Free") ergonomic dual-thumb controls */
+            .fly-overlay {
+                position: fixed;
+                z-index: 30;
+                transition: opacity 0.18s ease, transform 0.18s ease;
+            }
+            .fly-overlay.hidden {
+                opacity: 0;
+                pointer-events: none;
+                transform: translateY(8px);
+            }
+
+            #fly-pad {
+                left: max(18px, calc(env(safe-area-inset-left, 0px) + 16px));
+                bottom: calc(env(safe-area-inset-bottom, 0px) + 94px);
+                width: 112px;
+                height: 112px;
+                border-radius: 50%;
+                background: var(--surface);
+                border: 1px solid var(--hairline);
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+                touch-action: none;
+            }
+            /* Subtle optical cardinal ticks inside movement ring */
+            #fly-pad::before {
+                content: "";
+                position: absolute;
+                inset: 10px;
+                border-radius: 50%;
+                border: 1px dashed rgba(255, 255, 255, 0.10);
+                pointer-events: none;
+            }
+            .pad-arrow {
+                position: absolute;
+                color: rgba(245, 244, 240, 0.34);
+                font-size: 9px;
+                line-height: 1;
+                pointer-events: none;
+            }
+            .pad-arrow.up { top: 7px; left: 50%; transform: translateX(-50%); }
+            .pad-arrow.down { bottom: 7px; left: 50%; transform: translateX(-50%); }
+            .pad-arrow.left { left: 8px; top: 50%; transform: translateY(-50%); }
+            .pad-arrow.right { right: 8px; top: 50%; transform: translateY(-50%); }
+
+            #fly-knob {
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 44px;
+                height: 44px;
+                margin-left: -22px;
+                margin-top: -22px;
+                border-radius: 50%;
+                background: rgba(245, 244, 240, 0.90);
+                box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+                pointer-events: none;
+                transition: background-color 0.12s ease;
+            }
+            #fly-pad.engaged #fly-knob {
+                background: var(--amber);
+            }
+
+            /* Right-side vertical elevator (Up / Down) + speed pill */
+            #fly-right-stack {
+                right: max(16px, calc(env(safe-area-inset-right, 0px) + 14px));
+                bottom: calc(env(safe-area-inset-bottom, 0px) + 94px);
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 8px;
+                touch-action: none;
+            }
+            #speed-btn {
+                min-width: 48px;
+                height: 32px;
+                padding: 0 10px;
+                border-radius: 16px;
+                border: 1px solid var(--hairline);
+                background: var(--surface);
+                color: var(--ink-dim);
+                font-size: 11.5px;
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+                cursor: pointer;
+                touch-action: none;
+            }
+            #speed-btn.fast {
+                color: var(--amber);
+                border-color: rgba(245, 166, 35, 0.45);
+            }
+            .elev-pill {
+                display: flex;
+                flex-direction: column;
+                background: var(--surface);
+                border: 1px solid var(--hairline);
+                border-radius: 24px;
+                overflow: hidden;
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+            }
+            .elev-btn {
+                width: 48px;
+                height: 48px;
+                border: none;
+                background: transparent;
+                color: var(--ink);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 0;
+                cursor: pointer;
+                touch-action: none;
+            }
+            .elev-btn + .elev-btn {
+                border-top: 1px solid rgba(255, 255, 255, 0.10);
+            }
+            .elev-btn.active {
+                background: rgba(245, 166, 35, 0.24);
+                color: var(--amber);
+            }
+            .elev-btn svg {
+                width: 18px;
+                height: 18px;
+                fill: none;
+                stroke: currentColor;
+                stroke-width: 2.2;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="status-banner">
+            <div class="spinner"></div>
+            <div id="status-text">Opening 3D…</div>
+        </div>
+
+        <div id="focus-reticle"></div>
+
+        <!-- Free-walk / fly left thumbstick -->
+        <div id="fly-pad" class="fly-overlay hidden" aria-label="Movement joystick">
+            <span class="pad-arrow up">▲</span>
+            <span class="pad-arrow down">▼</span>
+            <span class="pad-arrow left">◀</span>
+            <span class="pad-arrow right">▶</span>
+            <div id="fly-knob"></div>
+        </div>
+
+        <!-- Free-walk / fly right vertical elevator + speed pill -->
+        <div id="fly-right-stack" class="fly-overlay hidden">
+            <button id="speed-btn" type="button" aria-label="Movement speed">1×</button>
+            <div class="elev-pill">
+                <button id="elev-up" class="elev-btn" type="button" aria-label="Move up">
+                    <svg viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6" /></svg>
+                </button>
+                <button id="elev-down" class="elev-btn" type="button" aria-label="Move down">
+                    <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
+                </button>
+            </div>
+        </div>
+
+        <script type="module">
+            import { createViewer } from './index.js';
+
+            // Never use desktop browser Pointer Lock inside the touch WebView; dispatch pointerlockerror
+            // so SuperSplat's PointerLockController resets _pointerLock=false for mouse/DeX/keyboard too!
+            if (typeof Element !== 'undefined' && Element.prototype.requestPointerLock) {
+                Element.prototype.requestPointerLock = function () {
+                    try { document.dispatchEvent(new Event('pointerlockerror')); } catch (_) {}
+                    return Promise.resolve();
+                };
+            }
+
+            const banner = document.getElementById('status-banner');
+            const statusText = document.getElementById('status-text');
+            const reticleEl = document.getElementById('focus-reticle');
+            const flyPadEl = document.getElementById('fly-pad');
+            const flyKnobEl = document.getElementById('fly-knob');
+            const flyRightStackEl = document.getElementById('fly-right-stack');
+            const speedBtnEl = document.getElementById('speed-btn');
+            const elevUpEl = document.getElementById('elev-up');
+            const elevDownEl = document.getElementById('elev-down');
+
+            const url = new URL(location.href);
+            const initialSogUrl = url.searchParams.get('content');
+            const requestedMode = url.searchParams.get('mode') || 'webgl';
+            const hideUi = url.searchParams.has('noui');
+            const scanMode = url.searchParams.get('scanMode') || 'space';
+            const wantAutoThumb = url.searchParams.get('wantThumb') === '1';
+            const initialNavParam = url.searchParams.get('navMode');
+            const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+
+            // Default navigation mode: Orbit for isolated objects, Free movement inside rooms/spaces!
+            let currentNavMode = initialNavParam === 'orbit' || initialNavParam === 'fly'
+                ? initialNavParam
+                : (scanMode === 'object' ? 'orbit' : 'fly');
+
+            let hudVisible = true;
+            let overlaySuppressed = false;
+            let sceneReady = false;
+            let thumbSent = false;
+
+            const SPEED_PRESETS = [0.5, 1.0, 2.0];
+            let speedIdx = 1; // 1.0x default
+            let sceneBaseMoveScale = 0.22; // calibrated against SuperSplat's moveSpeed=4.0 -> ~0.88 units/sec
+
+            const DEG_TO_RAD = Math.PI / 180;
+            const RAD_TO_DEG = 180 / Math.PI;
+            const BASE_QUAT = { x: 0, y: 0, z: 1, w: 0 }; // PlayCanvas Euler(0, 0, 180)
+
+            function quatNormalize(q) {
+                const len = Math.hypot(q.x, q.y, q.z, q.w);
+                if (len < 1e-8) return { x: 0, y: 0, z: 0, w: 1 };
+                const inv = 1 / len;
+                return { x: q.x * inv, y: q.y * inv, z: q.z * inv, w: q.w * inv };
+            }
+
+            function quatMul(a, b) {
+                return {
+                    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+                    y: a.w * b.y + a.y * b.w + a.z * b.x - a.x * b.z,
+                    z: a.w * b.z + a.z * b.w + a.x * b.y - a.y * b.x,
+                    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+                };
+            }
+
+            function quatFromAxisAngle(ax, ay, az, deg) {
+                const half = 0.5 * deg * DEG_TO_RAD;
+                const s = Math.sin(half);
+                return { x: ax * s, y: ay * s, z: az * s, w: Math.cos(half) };
+            }
+
+            function quatFromEuler(ex, ey, ez) {
+                const hx = 0.5 * ex * DEG_TO_RAD;
+                const hy = 0.5 * ey * DEG_TO_RAD;
+                const hz = 0.5 * ez * DEG_TO_RAD;
+                const sx = Math.sin(hx), cx = Math.cos(hx);
+                const sy = Math.sin(hy), cy = Math.cos(hy);
+                const sz = Math.sin(hz), cz = Math.cos(hz);
+                return quatNormalize({
+                    x: sx * cy * cz - cx * sy * sz,
+                    y: cx * sy * cz + sx * cy * sz,
+                    z: cx * cy * sz - sx * sy * cz,
+                    w: cx * cy * cz + sx * sy * sz
+                });
+            }
+
+            function quatToEuler(q) {
+                const { x, y, z, w } = quatNormalize(q);
+                const c = 2 * (w * y - x * z);
+                let ex, ey, ez;
+                if (c <= -0.99999) {
+                    ex = Math.atan2(-2 * (x * y - w * z), 1 - 2 * (x * x + z * z));
+                    ey = -Math.PI * 0.5;
+                    ez = 0;
+                } else if (c >= 0.99999) {
+                    ex = Math.atan2(2 * (x * y - w * z), 1 - 2 * (x * x + z * z));
+                    ey = Math.PI * 0.5;
+                    ez = 0;
+                } else {
+                    ex = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
+                    ey = Math.asin(c);
+                    ez = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+                }
+                const clean = (v) => {
+                    const d = v * RAD_TO_DEG;
+                    return Math.abs(d) < 1e-4 ? 0 : Math.round(d * 1000) / 1000;
+                };
+                return { x: clean(ex), y: clean(ey), z: clean(ez) };
+            }
+
+            function quatRotateVec3(q, v) {
+                const vx = v[0], vy = v[1], vz = v[2];
+                const tx = 2 * (q.y * vz - q.z * vy);
+                const ty = 2 * (q.z * vx - q.x * vz);
+                const tz = 2 * (q.x * vy - q.y * vx);
+                return [
+                    vx + q.w * tx + (q.y * tz - q.z * ty),
+                    vy + q.w * ty + (q.z * tx - q.x * tz),
+                    vz + q.w * tz + (q.x * ty - q.y * tx)
+                ];
+            }
+
+            const parseDeg = (key) => {
+                const v = parseFloat(url.searchParams.get(key) || '0');
+                return Number.isFinite(v) ? v : 0;
+            };
+            let modelOffsetAngles = {
+                x: parseDeg('rx'),
+                y: parseDeg('ry'),
+                z: parseDeg('rz')
+            };
+            let modelOffsetQuat = quatFromEuler(modelOffsetAngles.x, modelOffsetAngles.y, modelOffsetAngles.z);
+
+            let gyroEnabled = false;
+            let gyroTargetYaw = 0;
+            let gyroTargetPitch = 0;
+            let gyroSmoothYaw = 0;
+            let gyroSmoothPitch = 0;
+            let gyroRaf = 0;
+
+            let cachedGsplatLocalCenter = null;
+
+            function getGsplatComp(viewer) {
+                const v = viewer || window.__sogViewer;
+                const gsplatEntity = v?.app?.root?.findByName?.('gsplat');
+                return gsplatEntity?.gsplat ?? v?.app?.root?.findComponents?.('gsplat')?.[0] ?? null;
+            }
+
+            function calibrateSceneMoveScale(viewer) {
+                const comp = getGsplatComp(viewer);
+                const he = comp?.customAabb?.halfExtents;
+                if (he && Number.isFinite(he.x) && Number.isFinite(he.y) && Number.isFinite(he.z)) {
+                    const halfDiag = Math.hypot(he.x, he.y, he.z);
+                    // Adapt smoothly between compact normalized ~1.0 scenes and large external SOGs
+                    const clampedRadius = Math.max(0.75, Math.min(8.0, halfDiag * 0.45));
+                    sceneBaseMoveScale = (0.85 * clampedRadius) / 4.0;
+                } else {
+                    sceneBaseMoveScale = 0.22;
+                }
+            }
+
+            function getGsplatLocalCenter(viewer) {
+                if (cachedGsplatLocalCenter) return cachedGsplatLocalCenter;
+                const comp = getGsplatComp(viewer);
+                const aabb = comp?.customAabb;
+                const c = aabb?.center;
+                const he = aabb?.halfExtents;
+                if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.z)) {
+                    return [0, 0, 0];
+                }
+                if (he && Math.abs(c.x) <= he.x && Math.abs(c.y) <= he.y && Math.abs(c.z) <= he.z) {
+                    cachedGsplatLocalCenter = [0, 0, 0];
+                    return cachedGsplatLocalCenter;
+                }
+                cachedGsplatLocalCenter = [c.x, c.y, c.z];
+                return cachedGsplatLocalCenter;
+            }
+
+            function applyModelRotation(viewer) {
+                const v = viewer || window.__sogViewer;
+                const gsplat = v?.app?.root?.findByName?.('gsplat');
+                if (!gsplat) return;
+                const gyroActive = gyroEnabled || Math.abs(gyroSmoothYaw) > 0.01 || Math.abs(gyroSmoothPitch) > 0.01;
+                const gyroQuat = gyroActive
+                    ? quatFromEuler(gyroSmoothPitch, -gyroSmoothYaw, 0)
+                    : { x: 0, y: 0, z: 0, w: 1 };
+                const withOffset = quatMul(gyroQuat, modelOffsetQuat);
+                const q = quatNormalize(quatMul(withOffset, BASE_QUAT));
+                const lc = getGsplatLocalCenter(v);
+                const rc = quatRotateVec3(q, lc);
+                gsplat.setLocalRotation(q.x, q.y, q.z, q.w);
+                gsplat.setLocalPosition(-rc[0], -rc[1], -rc[2]);
+                if (v?.app) v.app.renderNextFrame = true;
+            }
+
+            function stepGyroLoop() {
+                gyroRaf = 0;
+                const dy = gyroTargetYaw - gyroSmoothYaw;
+                const dp = gyroTargetPitch - gyroSmoothPitch;
+                gyroSmoothYaw += dy * 0.22;
+                gyroSmoothPitch += dp * 0.22;
+                const settled = !gyroEnabled && Math.abs(gyroSmoothYaw) <= 0.02 && Math.abs(gyroSmoothPitch) <= 0.02;
+                if (settled) {
+                    gyroSmoothYaw = 0;
+                    gyroSmoothPitch = 0;
+                }
+                applyModelRotation(window.__sogViewer);
+                if (gyroEnabled || !settled) {
+                    gyroRaf = requestAnimationFrame(stepGyroLoop);
+                }
+            }
+
+            window.setGyroEnabled = (enabled) => {
+                gyroEnabled = Boolean(enabled);
+                if (!gyroEnabled) {
+                    gyroTargetYaw = 0;
+                    gyroTargetPitch = 0;
+                }
+                if (!gyroRaf) gyroRaf = requestAnimationFrame(stepGyroLoop);
+            };
+
+            window.setGyroParallax = (yawDeg, pitchDeg) => {
+                if (!gyroEnabled) return;
+                const softClamp = (deg, limit) => limit * Math.tanh((Number(deg) || 0) / limit);
+                gyroTargetYaw = softClamp(yawDeg, 15.0);
+                gyroTargetPitch = softClamp(pitchDeg, 12.0);
+                if (!gyroRaf) gyroRaf = requestAnimationFrame(stepGyroLoop);
+            };
+
+            function notifyNative(event, payload) {
+                try {
+                    if (window.SogBridge && typeof window.SogBridge.onViewerEvent === 'function') {
+                        window.SogBridge.onViewerEvent(event, JSON.stringify(payload || {}));
+                    }
+                } catch (_) {}
+            }
+
+            window.addEventListener('error', (e) => {
+                const msg = e?.message || 'JS error';
+                console.error('SOG window error:', msg);
+                notifyNative('error', { message: msg });
+            });
+            window.addEventListener('unhandledrejection', (e) => {
+                const msg = String(e?.reason?.message || e?.reason || 'Unhandled promise error');
+                console.error('SOG unhandledrejection:', msg);
+                notifyNative('error', { message: msg });
+            });
+
+            function syncFlyOverlays() {
+                const show = sceneReady && currentNavMode === 'fly' && hudVisible && !overlaySuppressed;
+                flyPadEl.classList.toggle('hidden', !show);
+                flyRightStackEl.classList.toggle('hidden', !show);
+                if (!show) {
+                    stopPadMovement();
+                    stopElevMovement();
+                }
+            }
+
+            window.setHudVisible = (visible) => {
+                hudVisible = Boolean(visible);
+                syncFlyOverlays();
+            };
+
+            window.setOverlaySuppressed = (suppressed) => {
+                overlaySuppressed = Boolean(suppressed);
+                syncFlyOverlays();
+            };
+
+            function updateSpeedUi() {
+                const mul = SPEED_PRESETS[speedIdx];
+                speedBtnEl.textContent = mul === 0.5 ? '0.5×' : (mul === 2.0 ? '2×' : '1×');
+                speedBtnEl.classList.toggle('fast', mul > 1.0);
+                notifyNative('flySpeed', { speed: mul });
+            }
+
+            window.setFlySpeed = (mul) => {
+                const num = Number(mul) || 1.0;
+                if (num <= 0.6) speedIdx = 0;
+                else if (num >= 1.5) speedIdx = 2;
+                else speedIdx = 1;
+                updateSpeedUi();
+            };
+
+            speedBtnEl.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                speedIdx = (speedIdx + 1) % SPEED_PRESETS.length;
+                updateSpeedUi();
+            });
+
+            // Continuous rAF pump ONLY while thumbstick or vertical elevator is actively held
+            let padPointerId = null;
+            let padVx = 0;
+            let padVz = 0;
+            let elevPointerId = null;
+            let elevDir = 0; // +1 up (KeyE), -1 down (KeyQ), 0 idle
+            let movePumpRaf = 0;
+
+            function pumpActiveMovement() {
+                movePumpRaf = 0;
+                const v = window.__sogViewer;
+                const active = (padVx !== 0 || padVz !== 0 || elevDir !== 0) && currentNavMode === 'fly';
+                if (!active || !v) return;
+                if (padVx !== 0 || padVz !== 0) {
+                    const scale = sceneBaseMoveScale * SPEED_PRESETS[speedIdx];
+                    v.setMoveInput(padVx * scale, padVz * scale);
+                }
+                if (v.app) {
+                    v.app.renderNextFrame = true;
+                }
+                movePumpRaf = requestAnimationFrame(pumpActiveMovement);
+            }
+
+            function ensureMovePump() {
+                if (!movePumpRaf) {
+                    movePumpRaf = requestAnimationFrame(pumpActiveMovement);
+                }
+            }
+
+            function updatePadFromPointer(clientX, clientY) {
+                const rect = flyPadEl.getBoundingClientRect();
+                const cx = rect.left + rect.width * 0.5;
+                const cy = rect.top + rect.height * 0.5;
+                const maxR = 36;
+                let dx = clientX - cx;
+                let dy = clientY - cy;
+                const dist = Math.hypot(dx, dy);
+                if (dist > maxR && dist > 1e-5) {
+                    dx = (dx / dist) * maxR;
+                    dy = (dy / dist) * maxR;
+                }
+                flyKnobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+
+                const norm = Math.min(1, dist / maxR);
+                if (norm < 0.07) {
+                    padVx = 0;
+                    padVz = 0;
+                    window.__sogViewer?.setMoveInput?.(0, 0);
+                    return;
+                }
+                // Non-linear fine-control curve: gentle precision near center, confident stride at rim
+                const remapped = (norm - 0.07) / 0.93;
+                const curved = remapped * (0.36 + 0.64 * remapped * remapped);
+                const ux = dx / Math.max(dist, 1e-5);
+                const uy = dy / Math.max(dist, 1e-5);
+                padVx = ux * curved;
+                padVz = -uy * curved;
+
+                const scale = sceneBaseMoveScale * SPEED_PRESETS[speedIdx];
+                window.__sogViewer?.setMoveInput?.(padVx * scale, padVz * scale);
+                ensureMovePump();
+            }
+
+            function stopPadMovement() {
+                if (padPointerId !== null) {
+                    try {
+                        if (flyPadEl.hasPointerCapture(padPointerId)) {
+                            flyPadEl.releasePointerCapture(padPointerId);
+                        }
+                    } catch (_) {}
+                }
+                padPointerId = null;
+                padVx = 0;
+                padVz = 0;
+                flyKnobEl.style.transform = 'translate(0px, 0px)';
+                flyPadEl.classList.remove('engaged');
+                try {
+                    window.__sogViewer?.setMoveInput?.(0, 0);
+                } catch (_) {}
+            }
+
+            flyPadEl.addEventListener('pointerdown', (e) => {
+                if (padPointerId !== null) return;
+                e.stopPropagation();
+                e.preventDefault();
+                padPointerId = e.pointerId;
+                flyPadEl.classList.add('engaged');
+                try { flyPadEl.setPointerCapture(e.pointerId); } catch (_) {}
+                updatePadFromPointer(e.clientX, e.clientY);
+            });
+            flyPadEl.addEventListener('pointermove', (e) => {
+                if (e.pointerId !== padPointerId) return;
+                e.stopPropagation();
+                e.preventDefault();
+                updatePadFromPointer(e.clientX, e.clientY);
+            });
+            const onPadEnd = (e) => {
+                if (e.pointerId === padPointerId) {
+                    e.stopPropagation();
+                    stopPadMovement();
+                }
+            };
+            flyPadEl.addEventListener('pointerup', onPadEnd);
+            flyPadEl.addEventListener('pointercancel', onPadEnd);
+            flyPadEl.addEventListener('lostpointercapture', (e) => {
+                if (e.pointerId === padPointerId) stopPadMovement();
+            });
+
+            function dispatchSynthKey(type, code) {
+                window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+            }
+
+            let elevBtnEl = null;
+
+            function startElevMovement(dir, btnEl, pointerId) {
+                stopElevMovement();
+                elevDir = dir;
+                elevPointerId = pointerId;
+                elevBtnEl = btnEl;
+                btnEl.classList.add('active');
+                try { btnEl.setPointerCapture(pointerId); } catch (_) {}
+                // Hold ControlLeft for controlled 1.0 u/s vertical lift unless 2x speed is selected
+                if (SPEED_PRESETS[speedIdx] < 1.5) {
+                    dispatchSynthKey('keydown', 'ControlLeft');
+                }
+                dispatchSynthKey('keydown', dir > 0 ? 'KeyE' : 'KeyQ');
+                ensureMovePump();
+            }
+
+            function stopElevMovement() {
+                if (elevBtnEl && elevPointerId !== null) {
+                    try {
+                        if (elevBtnEl.hasPointerCapture(elevPointerId)) {
+                            elevBtnEl.releasePointerCapture(elevPointerId);
+                        }
+                    } catch (_) {}
+                }
+                if (elevDir !== 0) {
+                    dispatchSynthKey('keyup', 'KeyE');
+                    dispatchSynthKey('keyup', 'KeyQ');
+                    dispatchSynthKey('keyup', 'ControlLeft');
+                }
+                elevDir = 0;
+                elevPointerId = null;
+                elevBtnEl = null;
+                elevUpEl.classList.remove('active');
+                elevDownEl.classList.remove('active');
+                if (window.__sogViewer?.app) {
+                    window.__sogViewer.app.renderNextFrame = true;
+                }
+            }
+
+            function bindElevBtn(btnEl, dir) {
+                btnEl.addEventListener('pointerdown', (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    startElevMovement(dir, btnEl, e.pointerId);
+                });
+                const endHandler = (e) => {
+                    if (e.pointerId === elevPointerId) {
+                        e.stopPropagation();
+                        stopElevMovement();
+                    }
+                };
+                btnEl.addEventListener('pointerup', endHandler);
+                btnEl.addEventListener('pointercancel', endHandler);
+                btnEl.addEventListener('lostpointercapture', (e) => {
+                    if (e.pointerId === elevPointerId) stopElevMovement();
+                });
+            }
+            bindElevBtn(elevUpEl, 1);
+            bindElevBtn(elevDownEl, -1);
+
+            window.releaseViewerInputs = () => {
+                activeCanvasPointers.clear();
+                syncGamingControlsForTouches();
+                stopPadMovement();
+                stopElevMovement();
+            };
+
+            window.addEventListener('blur', () => window.releaseViewerInputs());
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) {
+                    window.releaseViewerInputs();
+                }
+            });
+
+            function showFocusReticle(clientX, clientY) {
+                reticleEl.classList.remove('active');
+                reticleEl.style.left = `${clientX}px`;
+                reticleEl.style.top = `${clientY}px`;
+                void reticleEl.offsetWidth;
+                reticleEl.classList.add('active');
+            }
+
+            // Intentional double-tap surface focus / fly-to-point + single-tap clean HUD toggle
+            let allowIntentionalPick = false;
+            const activeCanvasPointers = new Set();
+            let downX = 0, downY = 0, downT = 0, multiTouchGesture = false;
+            let lastTapT = 0, lastTapX = 0, lastTapY = 0, tapTimer = 0;
+
+            function syncGamingControlsForTouches() {
+                const v = window.__sogViewer;
+                if (!v?.state) return;
+                v.state.inputMode = 'touch';
+                if (currentNavMode === 'fly') {
+                    // 1-finger on canvas: natural first-person look (swipe right = look right).
+                    // 2-finger pinch/drag on canvas: unlock native pinch-forward & two-finger pan!
+                    v.state.gamingControls = activeCanvasPointers.size < 2;
+                } else {
+                    v.state.gamingControls = false;
+                }
+            }
+
+            function triggerOrbitSurfacePickAt(clientX, clientY) {
+                const viewer = window.__sogViewer;
+                const canvas = viewer?.app?.graphicsDevice?.canvas;
+                if (!viewer?.events || !canvas) return;
+                const rect = canvas.getBoundingClientRect();
+                const ev = new MouseEvent('dblclick', { clientX, clientY, bubbles: true });
+                Object.defineProperty(ev, 'offsetX', { value: clientX - rect.left, configurable: true });
+                Object.defineProperty(ev, 'offsetY', { value: clientY - rect.top, configurable: true });
+                allowIntentionalPick = true;
+                try {
+                    viewer.events.fire('inputEvent', 'dblclick', ev);
+                } finally {
+                    allowIntentionalPick = false;
+                }
+            }
+
+            function triggerIntentionalDoubleTap(clientX, clientY) {
+                const viewer = window.__sogViewer;
+                if (!viewer?.state?.loaded) return;
+                showFocusReticle(clientX, clientY);
+                if (currentNavMode === 'fly') {
+                    // Use SuperSplat's smooth fly-to-surface navigator while keeping fly mode active!
+                    viewer.state.inputMode = 'touch';
+                    allowIntentionalPick = true;
+                    try {
+                        viewer.events.fire('mobileTap');
+                    } finally {
+                        allowIntentionalPick = false;
+                    }
+                } else {
+                    triggerOrbitSurfacePickAt(clientX, clientY);
+                }
+            }
+
+            function isOverlayTarget(target) {
+                return Boolean(target && target.closest && target.closest('.fly-overlay'));
+            }
+
+            window.addEventListener('pointerdown', (e) => {
+                if (isOverlayTarget(e.target)) return;
+                activeCanvasPointers.add(e.pointerId);
+                syncGamingControlsForTouches();
+
+                if (activeCanvasPointers.size === 1 && e.isPrimary) {
+                    const now = performance.now();
+                    downX = e.clientX;
+                    downY = e.clientY;
+                    downT = now;
+                    multiTouchGesture = false;
+                    const ddx = e.clientX - lastTapX;
+                    const ddy = e.clientY - lastTapY;
+                    if (tapTimer && (now - lastTapT) < 320 && (ddx * ddx + ddy * ddy) < 1600) {
+                        clearTimeout(tapTimer);
+                        tapTimer = 0;
+                    }
+                } else {
+                    multiTouchGesture = true;
+                    if (tapTimer) {
+                        clearTimeout(tapTimer);
+                        tapTimer = 0;
+                    }
+                }
+            }, { passive: true });
+
+            const onCanvasPointerRelease = (e) => {
+                if (isOverlayTarget(e.target)) return;
+                activeCanvasPointers.delete(e.pointerId);
+                syncGamingControlsForTouches();
+            };
+
+            window.addEventListener('pointercancel', (e) => {
+                onCanvasPointerRelease(e);
+                multiTouchGesture = true;
+                if (tapTimer) {
+                    clearTimeout(tapTimer);
+                    tapTimer = 0;
+                }
+            }, { passive: true });
+
+            window.addEventListener('pointerup', (e) => {
+                if (isOverlayTarget(e.target)) return;
+                onCanvasPointerRelease(e);
+                if (!e.isPrimary || multiTouchGesture || activeCanvasPointers.size > 0) return;
+                const dx = e.clientX - downX;
+                const dy = e.clientY - downY;
+                const now = performance.now();
+                if ((now - downT) < 260 && (dx * dx + dy * dy) < 169) {
+                    const ddx = e.clientX - lastTapX;
+                    const ddy = e.clientY - lastTapY;
+                    if (lastTapT > 0 && (now - lastTapT) < 320 && (ddx * ddx + ddy * ddy) < 1600) {
+                        if (tapTimer) {
+                            clearTimeout(tapTimer);
+                            tapTimer = 0;
+                        }
+                        lastTapT = 0;
+                        triggerIntentionalDoubleTap(e.clientX, e.clientY);
+                    } else {
+                        lastTapT = now;
+                        lastTapX = e.clientX;
+                        lastTapY = e.clientY;
+                        if (tapTimer) clearTimeout(tapTimer);
+                        tapTimer = setTimeout(() => {
+                            tapTimer = 0;
+                            notifyNative('tap', {});
+                        }, 250);
+                    }
+                }
+            }, { passive: true });
+
+            window.setNavMode = (mode) => {
+                const targetMode = mode === 'fly' ? 'fly' : 'orbit';
+                const prevMode = currentNavMode;
+                currentNavMode = targetMode;
+                const viewer = window.__sogViewer;
+                if (viewer && viewer.state) {
+                    stopPadMovement();
+                    stopElevMovement();
+                    viewer.state.cameraMode = targetMode;
+                    syncGamingControlsForTouches();
+                    // When switching from Free Flight to Orbit, sync orbit depth to the surface straight ahead
+                    if (prevMode === 'fly' && targetMode === 'orbit' && viewer.state.loaded) {
+                        const canvas = viewer.app?.graphicsDevice?.canvas;
+                        if (canvas) {
+                            const rect = canvas.getBoundingClientRect();
+                            triggerOrbitSurfacePickAt(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5);
+                        }
+                    }
+                    if (viewer.app) viewer.app.renderNextFrame = true;
+                }
+                syncFlyOverlays();
+                notifyNative('navMode', { mode: currentNavMode });
+            };
+
+            window.frameWholeScene = () => {
+                const viewer = window.__sogViewer;
+                if (!viewer || !viewer.state?.loaded) return;
+                stopPadMovement();
+                stopElevMovement();
+                currentNavMode = 'orbit';
+                viewer.state.gamingControls = false;
+                viewer.state.cameraMode = 'orbit';
+                viewer.frameScene();
+                syncFlyOverlays();
+                notifyNative('navMode', { mode: 'orbit' });
+            };
+
+            function flushCameraTransition(viewer) {
+                if (!viewer?.app || !viewer?.state) return;
+                const prev = viewer.state.inputEnabled;
+                viewer.state.inputEnabled = false;
+                try {
+                    viewer.app.fire('update', 10);
+                } finally {
+                    viewer.state.inputEnabled = prev;
+                }
+            }
+
+            function resetToInitialPose(viewer) {
+                if (!viewer || !viewer.state?.loaded) return;
+                stopPadMovement();
+                stopElevMovement();
+                // Jump cleanly to the immutable home annotation (annotations[0] === initialCameraSpec)
+                // and flush the orbit transition before restoring Free Flight (`fly`) mode!
+                const desired = currentNavMode;
+                viewer.state.gamingControls = false;
+                viewer.state.showAnnotations = false;
+                if (Array.isArray(viewer.annotations) && viewer.annotations.length > 0) {
+                    viewer.selectAnnotation(0);
+                    flushCameraTransition(viewer);
+                    viewer.selectAnnotation(null);
+                } else {
+                    viewer.state.cameraMode = 'orbit';
+                    viewer.resetCamera();
+                    flushCameraTransition(viewer);
+                }
+                if (desired === 'fly') {
+                    viewer.state.cameraMode = 'fly';
+                    flushCameraTransition(viewer);
+                }
+                syncGamingControlsForTouches();
+                syncFlyOverlays();
+            }
+
+            // Scenario-aware initial camera framing
+            const isLandscape = window.innerWidth > window.innerHeight;
+            const initialCameraSpec = scanMode === 'object'
+                ? { position: [0, 0.24, 1.32], target: [0, 0, 0], fov: isLandscape ? 70 : 58 }
+                : { position: [0, 0.03, 0.08], target: [0, 0, 0], fov: isLandscape ? 82 : 68 };
+
+            const DEFAULT_SETTINGS = {
+                version: 2,
+                tonemapping: 'linear',
+                highPrecisionRendering: false,
+                background: { color: [0, 0, 0] },
+                postEffectSettings: {
+                    sharpness: { enabled: false, amount: 0 },
+                    bloom: { enabled: false, intensity: 0.1, blurLevel: 2 },
+                    grading: { enabled: false, brightness: 1, contrast: 1, saturation: 1, tint: [1, 1, 1] },
+                    vignette: { enabled: false, intensity: 0.5, inner: 0.3, outer: 0.75, curvature: 1 },
+                    fringing: { enabled: false, intensity: 0.5 }
+                },
+                animTracks: [],
+                cameras: [{ initial: initialCameraSpec }],
+                annotations: [],
+                startMode: 'default'
+            };
+
+            function captureCurrentCamera() {
+                try {
+                    const app = window.__sogViewer?.app;
+                    const cam = app?.root?.findByName?.('camera');
+                    if (!cam || !cam.camera) return null;
+                    const pos = cam.getPosition();
+                    const fwd = cam.forward;
+                    const dot = (-pos.x) * fwd.x + (-pos.y) * fwd.y + (-pos.z) * fwd.z;
+                    const dist = Math.max(dot, 0.35);
+                    return {
+                        initial: {
+                            position: [pos.x, pos.y, pos.z],
+                            target: [pos.x + fwd.x * dist, pos.y + fwd.y * dist, pos.z + fwd.z * dist],
+                            fov: cam.camera.fov || initialCameraSpec.fov
+                        }
+                    };
+                } catch (_) {
+                    return null;
+                }
+            }
+
+            function scheduleAutoThumbnailCapture(viewer) {
+                if (!wantAutoThumb || thumbSent) return;
+                setTimeout(() => {
+                    if (thumbSent || !viewer?.app || viewer !== window.__sogViewer) return;
+                    const app = viewer.app;
+                    let grabbed = false;
+                    const onPost = () => {
+                        if (grabbed || viewer !== window.__sogViewer) {
+                            app.off('postrender', onPost);
+                            return;
+                        }
+                        grabbed = true;
+                        app.off('postrender', onPost);
+                        try {
+                            const src = app.graphicsDevice?.canvas;
+                            if (!src || src.width < 16 || src.height < 16) return;
+                            const maxW = 420;
+                            const scale = Math.min(1, maxW / src.width);
+                            const tw = Math.max(64, Math.round(src.width * scale));
+                            const th = Math.max(64, Math.round(src.height * scale));
+                            const off = document.createElement('canvas');
+                            off.width = tw;
+                            off.height = th;
+                            const ctx = off.getContext('2d');
+                            if (!ctx) return;
+                            ctx.drawImage(src, 0, 0, tw, th);
+                            const dataUrl = off.toDataURL('image/jpeg', 0.82);
+                            if (dataUrl && dataUrl.length > 512) {
+                                thumbSent = true;
+                                notifyNative('thumbnail', { dataUrl });
+                            }
+                        } catch (_) {}
+                    };
+                    app.on('postrender', onPost);
+                    app.renderNextFrame = true;
+                }, 420);
+            }
+
+            function removeOrphanViewers() {
+                document.querySelectorAll('.sse-viewer').forEach((el) => el.remove());
+            }
+
+            let mountGen = 0;
+            let activeMode = requestedMode;
+            let currentSogUrl = initialSogUrl;
+
+            async function mountSogScene(targetContentUrl, prefetchedPromise, savedCamera, modeOverride) {
+                const gen = ++mountGen;
+                cachedGsplatLocalCenter = null;
+                sceneReady = false;
+                syncFlyOverlays();
+                currentSogUrl = targetContentUrl;
+                const mode = modeOverride || activeMode;
+                const useWebGl = mode === 'webgl' || !hasWebGpu;
+                const useStochasticMobile = mode === 'turbo' && hasWebGpu;
+
+                try {
+                    statusText.textContent = 'Opening 3D…';
+                    banner.classList.remove('hidden');
+
+                    if (window.__sogViewer && typeof window.__sogViewer.destroy === 'function') {
+                        window.__sogViewer.destroy();
+                        window.__sogViewer = null;
+                    }
+                    removeOrphanViewers();
+
+                    const resp = await (prefetchedPromise || fetch(targetContentUrl));
+                    if (!resp.ok) {
+                        throw new Error(`HTTP ${resp.status} reading scene.sog`);
+                    }
+                    const sogBytes = await resp.arrayBuffer();
+                    if (sogBytes.byteLength < 64) {
+                        throw new Error(`The .sog file is empty or corrupted (${sogBytes.byteLength} B)`);
+                    }
+                    if (gen !== mountGen) return;
+
+                    const settingsObj = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+                    settingsObj.cameras = [savedCamera?.initial ? savedCamera : { initial: initialCameraSpec }];
+                    settingsObj.annotations = [{
+                        title: '',
+                        text: '',
+                        position: initialCameraSpec.target,
+                        camera: { initial: initialCameraSpec }
+                    }];
+
+                    const viewer = await createViewer({
+                        container: document.body,
+                        settings: Promise.resolve(settingsObj),
+                        contentUrl: targetContentUrl,
+                        contents: Promise.resolve(new Response(sogBytes, {
+                            status: 200,
+                            headers: { 'Content-Type': 'application/octet-stream' }
+                        })),
+                        renderer: useWebGl ? 'webgl' : 'webgpu',
+                        stochastic: useStochasticMobile ? 'mobile' : 'off',
+                        noanim: true,
+                        nofx: true,
+                        ui: !hideUi,
+                        lang: 'en',
+                        exposeGlobals: true
+                    });
+
+                    if (gen !== mountGen) {
+                        try { viewer.destroy(); } catch (_) {}
+                        return;
+                    }
+
+                    // Suppress accidental single-tap camera pivot jumps and clear SuperSplat's internal
+                    // <8px pointerdown _suppressClick flag while preserving intentional double-tap picking!
+                    const origFire = viewer.events.fire.bind(viewer.events);
+                    viewer.events.fire = (name, a1, a2, a3, a4) => {
+                        if (name === 'mobileTap' && !allowIntentionalPick) {
+                            return viewer.events;
+                        }
+                        if (name === 'inputEvent' && a1 === 'dblclick' && !allowIntentionalPick) {
+                            origFire('mobileTap');
+                            return viewer.events;
+                        }
+                        return origFire(name, a1, a2, a3, a4);
+                    };
+
+                    window.__sogViewer = viewer;
+                    viewer.events.on('cameraMode:changed', (m) => {
+                        if (m === 'anim') {
+                            viewer.state.cameraMode = currentNavMode;
+                        } else if (m === 'orbit' || m === 'fly') {
+                            if (currentNavMode !== m) {
+                                currentNavMode = m;
+                                syncGamingControlsForTouches();
+                                syncFlyOverlays();
+                                notifyNative('navMode', { mode: currentNavMode });
+                            }
+                        }
+                    });
+
+                    const actualRenderer = viewer.app?.graphicsDevice?.deviceType === 'webgpu'
+                        ? (useStochasticMobile ? 'WebGPU Turbo' : 'WebGPU HD')
+                        : 'WebGL2';
+
+                    let settled = false;
+                    let loadTimeoutId = 0;
+                    const onFirstFrame = () => {
+                        if (settled || gen !== mountGen) return;
+                        settled = true;
+                        if (loadTimeoutId) {
+                            clearTimeout(loadTimeoutId);
+                            loadTimeoutId = 0;
+                        }
+                        calibrateSceneMoveScale(viewer);
+                        applyModelRotation(viewer);
+                        viewer.state.showAnnotations = false;
+                        if (savedCamera?.initial && viewer.state?.loaded) {
+                            viewer.state.cameraMode = currentNavMode;
+                            flushCameraTransition(viewer);
+                            syncGamingControlsForTouches();
+                        } else if (viewer.state?.loaded) {
+                            resetToInitialPose(viewer);
+                        } else {
+                            viewer.state.cameraMode = currentNavMode;
+                            syncGamingControlsForTouches();
+                        }
+                        sceneReady = true;
+                        syncFlyOverlays();
+                        banner.classList.add('hidden');
+                        notifyNative('ready', {
+                            renderer: actualRenderer,
+                            kind: 'sog',
+                            navMode: currentNavMode
+                        });
+                        scheduleAutoThumbnailCapture(viewer);
+                    };
+
+                    if (viewer.state?.loaded) {
+                        onFirstFrame();
+                    } else {
+                        viewer.events.once('firstFrame', onFirstFrame);
+                        viewer.events.once('loaded:changed', (loaded) => {
+                            if (loaded) onFirstFrame();
+                        });
+                    }
+
+                    viewer.app?.assets?.on?.('error', (err) => {
+                        if (settled || gen !== mountGen) return;
+                        settled = true;
+                        if (loadTimeoutId) {
+                            clearTimeout(loadTimeoutId);
+                            loadTimeoutId = 0;
+                        }
+                        const msg = String(err || 'SOG decode error');
+                        console.error('SOG asset error:', msg);
+                        if (!useWebGl) {
+                            activeMode = 'webgl';
+                            mountSogScene(targetContentUrl, null, savedCamera, 'webgl');
+                            return;
+                        }
+                        statusText.textContent = msg;
+                        banner.classList.remove('hidden');
+                        notifyNative('error', { message: msg });
+                    });
+
+                    loadTimeoutId = setTimeout(() => {
+                        loadTimeoutId = 0;
+                        if (settled || gen !== mountGen) return;
+                        if (!useWebGl) {
+                            activeMode = 'webgl';
+                            mountSogScene(targetContentUrl, null, savedCamera, 'webgl');
+                        } else if (viewer.state?.loaded) {
+                            onFirstFrame();
+                        } else {
+                            statusText.textContent = 'Decoding 3D…';
+                        }
+                    }, 3500);
+                } catch (err) {
+                    if (gen !== mountGen) return;
+                    removeOrphanViewers();
+                    console.error('SOG viewer init error:', err);
+                    if (!useWebGl) {
+                        activeMode = 'webgl';
+                        await mountSogScene(targetContentUrl, null, savedCamera, 'webgl');
+                        return;
+                    }
+                    statusText.textContent = 'Failed to open SOG: ' + (err?.message || err);
+                    banner.classList.remove('hidden');
+                    notifyNative('error', { message: String(err?.message || err) });
+                }
+            }
+
+            window.reloadSog = async (newContentUrl) => {
+                const savedCam = captureCurrentCamera();
+                await mountSogScene(newContentUrl, fetch(newContentUrl), savedCam, activeMode);
+            };
+
+            window.switchRenderMode = async (newMode) => {
+                activeMode = newMode || 'webgl';
+                if (!currentSogUrl) return;
+                const savedCam = captureCurrentCamera();
+                await mountSogScene(currentSogUrl, fetch(currentSogUrl), savedCam, activeMode);
+            };
+
+            window.rotateModelAxis = (axis, deg) => {
+                const d = Number(deg) || 0;
+                const ax = axis === 'x' ? [1, 0, 0] : axis === 'y' ? [0, 1, 0] : [0, 0, 1];
+                const qDelta = quatFromAxisAngle(ax[0], ax[1], ax[2], d);
+                modelOffsetQuat = quatNormalize(quatMul(qDelta, modelOffsetQuat));
+                modelOffsetAngles = quatToEuler(modelOffsetQuat);
+                applyModelRotation(window.__sogViewer);
+                notifyNative('orientation', {
+                    rx: modelOffsetAngles.x,
+                    ry: modelOffsetAngles.y,
+                    rz: modelOffsetAngles.z
+                });
+            };
+
+            window.resetModelAndCamera = (resetOrientation) => {
+                if (resetOrientation) {
+                    modelOffsetAngles = { x: 0, y: 0, z: 0 };
+                    modelOffsetQuat = { x: 0, y: 0, z: 0, w: 1 };
+                    notifyNative('orientation', { rx: 0, ry: 0, rz: 0 });
+                }
+                applyModelRotation(window.__sogViewer);
+                resetToInitialPose(window.__sogViewer);
+            };
+
+            updateSpeedUi();
+            const prefetched = window.__prefetchedPayload;
+            window.__prefetchedPayload = null;
+            if (!initialSogUrl) {
+                statusText.textContent = 'No 3D file specified';
+                notifyNative('error', { message: 'Missing content URL' });
+            } else {
+                await mountSogScene(initialSogUrl, prefetched, null, activeMode);
+            }
+        </script>
+    </body>
+</html>
